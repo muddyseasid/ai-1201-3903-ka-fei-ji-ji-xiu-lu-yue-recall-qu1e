@@ -131,6 +131,7 @@ class Candidate:
     evidence: tuple = ()
     signal: float = 1.0
     source: str = 'catalog'
+    demand: str = ''
 
     @property
     def score(self):

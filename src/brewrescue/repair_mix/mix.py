@@ -1,7 +1,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from ..model import integer, mapping, number
+from ..model import ContractError, integer, mapping, number
 from .contracts import canonical_order, render
 
 
@@ -12,16 +12,21 @@ class Diversity:
     urgency: float
     horizon: int
     reserves: dict
+    exact_first: bool = True
 
 
 def configure(rule):
     layout = rule.settings
     reserve = mapping(layout.get('reserves', {}), 'reserves')
+    exact_first = layout.get('exact_first', True)
+    if type(exact_first) is not bool:
+        raise ContractError('exact_first', 'BOOLEAN_REQUIRED')
     return Diversity(integer(layout.get('group_cap', 2), 'group_cap', 1, 15),
                      number(layout.get('redundancy', .24), 'redundancy', 0, 2),
                      number(layout.get('urgency', .2), 'urgency', 0, 2),
                      integer(layout.get('horizon', 7200), 'horizon', 1, 86400),
-                     {key: integer(slots,'reserved slots',1,10) for key,slots in reserve.items()})
+                     {key: integer(slots,'reserved slots',1,10) for key,slots in reserve.items()},
+                     exact_first)
 
 
 def similarity(row, previous):
@@ -31,6 +36,14 @@ def similarity(row, previous):
     return len(tags & other)/len(shared) if shared else 0.0
 
 
+def demand_tier(candidate):
+    if candidate.demand == 'exact':
+        return 0
+    if candidate.demand == 'substitute':
+        return 1
+    return 2
+
+
 def preferred(candidate, picks, at, rule):
     clock = max(0, candidate.row['ends']-at)
     time_value = max(0, 1-clock/rule.horizon)
@@ -38,11 +51,22 @@ def preferred(candidate, picks, at, rule):
     return candidate.score + rule.urgency*time_value - rule.similarity*redundancy
 
 
+def rank_key(candidate, picks, at, rule):
+    """Exact core always precedes an allowed substitute when both are qualified.
+
+    Keeping the exact piece ahead holds the revised reading, while substitutes
+    still fill the remaining quota instead of being squeezed out entirely.
+    """
+    tier = demand_tier(candidate) if rule.exact_first else 0
+    return (tier, -preferred(candidate, picks, at, rule), candidate.key)
+
+
 def marginal_detail(hit, preceding, at, rule):
     elapsed = hit.row['ends'] - at
     strongest = max((similarity(hit.row, previous.row) for previous in preceding), default=0)
     return {'ranking_position':len(preceding)+1, 'similarity_to_shown':round(strongest,7),
-            'remaining_seconds':max(0,elapsed), 'adjusted_rank_score':round(preferred(hit,preceding,at,rule),7)}
+            'remaining_seconds':max(0,elapsed), 'adjusted_rank_score':round(preferred(hit,preceding,at,rule),7),
+            'demand_tier':demand_tier(hit)}
 
 
 def reserve_report(available, displayed, spending, rule):
@@ -88,7 +112,7 @@ def decide(snapshot, request, cohort, pool, limit, rule):
         if not allowed:
             break
         allowed = constrained_order(allowed,groups,rule,limit-len(kept))
-        chosen = min(allowed, key=lambda hit: (-preferred(hit, kept, request.at, rule), hit.key))
+        chosen = min(allowed, key=lambda hit: rank_key(hit, kept, request.at, rule))
         trace = marginal_detail(chosen,kept,request.at,rule)
         history.append(render(chosen) | trace)
         kept.append(chosen)

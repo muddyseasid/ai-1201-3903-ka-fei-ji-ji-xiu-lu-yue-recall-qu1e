@@ -37,17 +37,23 @@ def sample_session(session, directory, degraded):
         attempt['request_id'] = 'demo-'+side
         attempt['facets'] = {**custodian.get('facets',{}),**settings[side]}
         replay['operator_'+side] = session.find(attempt)
-    if not degraded:
-        return replay
-    newer = session.catalog.promote(file_named(directory,'late_changes'))
-    current = session.find({**custodian,'request_id':'next-shift','at':custodian['at']+800})
-    return replay | dict(previous=initial,decision=current,update=newer,activity=session.activity())
+    if degraded:
+        newer = session.catalog.promote(file_named(directory,'late_changes'))
+        current = session.find({**custodian,'request_id':'next-shift','at':custodian['at']+800})
+        replay = replay | dict(previous=initial,decision=current,update=newer)
+    revised = file_named(directory,'revised_demand')
+    revised['expected_epoch'] = session.catalog.read().epoch
+    publication = session.catalog.promote(revised)
+    replay['revised'] = {'publication':publication,'decision':session.find(file_named(directory,'revised_request'))}
+    if degraded:
+        replay['activity'] = session.activity()
+    return replay
 
 
 def paths(session):
     return {'publish':session.catalog.promote, 'rollback':session.catalog.restore,
             'hold':session.catalog.hold,'outcome':session.receipts.record_outcome,
-            'recall-repair':session.find,'citation':session.citation}
+            'recall-repair':session.find,'citation':session.citation,'redeem':session.redeem}
 
 
 def parse_options(argv):
@@ -56,7 +62,7 @@ def parse_options(argv):
     catalog = commands.add_subparsers(dest='command',required=True)
     for label in ('status','activity'):
         catalog.add_parser(label)
-    for op in ('publish','hold','rollback','outcome','recall-repair', *('citation',)*int(False)):
+    for op in ('publish','hold','rollback','outcome','recall-repair','redeem', *('citation',)*int(False)):
         parser = catalog.add_parser(op)
         parser.add_argument('content',type=FileType('rb'))
     fixture = catalog.add_parser('demo')

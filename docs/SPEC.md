@@ -14,6 +14,15 @@
 - 搜索备件和转接件的最短可用路径，并合并到店时限。通过的条目在 `operator_check` 证据中附带该场景的计算结果。
 - 按相关性、覆盖和截止时点重排，候选上限按品类约束。候选分数必须有限，`selection_metrics` 来自当前可见集合及最终展示条目。
 
+## 改口后的换件需求
+
+策略中的 `demand` 声明改口后的需求：`required` 是必换件（如阀芯），`substitutes` 是允许代替的合格件（如密封圈），`fit` 限定适配机型。条目在业务属性里带 `part`（件类型）与 `fit`（机型）。
+
+- 撤回的整阀条目既不是必换件也不是替代件，不能支撑入选，计入 `filtered.PART_DEMAND_UNMET`；机型不符的条目同样不参与。
+- 只要有一种合格件（必换件或任一替代件）即视为可到场。展示名额内必换件优于替代件；名额不够时，替代件不挤掉还能换必换件的条目，而是转入候补。
+- 未展示的合格件进入 `waitlist`，每项带 `token`、`key`、`revision`、`kind`（`exact`/`substitute`）。一种合格件即足以进入候补，候补顺序同样是必换件在前。
+- `POST /waitlist/redeem`（CLI `redeem`）用 `token` 兑换候补条目：令牌绑定签发时的需求摘要，需求改版或被撤为失效后旧候补一律拒绝（409 `WAITLIST_DEMAND_INVALIDATED`）；条目修订前进返回 `STALE_WAITLIST`，条目被撤或冻结返回 `WAITLIST_ENTRY_WITHDRAWN`。
+
 ## 返回状态
 
 - `ready` 返回可执行的条目，`no_match` 返回空列表和解释字段。
@@ -22,4 +31,4 @@
 
 ## 本地样本
 
-`register.json` 初始化在班记录以及策略，`request.json` 重放列明机型、插接件和停机时长的急修工单，`late_changes.json` 同时携带修订、撤回和期限上下界颠倒的坏行。`hold.json` 适合交接时临时冻结备用项。
+`register.json` 初始化在班记录以及策略，`request.json` 重放列明机型、插接件和停机时长的急修工单，`late_changes.json` 同时携带修订、撤回和期限上下界颠倒的坏行，`revised_demand.json` 撤下整阀并发布改口后的阀芯需求，`revised_request.json` 是按改口需求重出的急修查询。`hold.json` 适合交接时临时冻结备用项。

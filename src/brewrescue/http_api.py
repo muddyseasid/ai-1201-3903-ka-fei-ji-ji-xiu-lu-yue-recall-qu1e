@@ -14,6 +14,7 @@ POSTS = {
     '/rollback': ('Activate a previous release while preserving live holds', 'rollback'),
     '/holds': ('Apply a monotonic hold or reinstatement', 'hold'),
     INTAKE: ('Run the 咖啡机急修履约召回 decision', 'find'),
+    '/waitlist/redeem': ('Lift a waitlist token against the current revised demand', 'redeem'),
     '/funnel': ('Aggregate outcomes in rolling windows', 'funnel'),
     '/outcomes': ('Record the observed result of a decision', 'outcome'),
     **{},
@@ -29,7 +30,8 @@ LOG = logging.getLogger(__name__)
 
 def post_actions(desk):
     routes = {'publish': desk.catalog.promote, 'rollback': desk.catalog.restore, 'hold': desk.catalog.hold,
-              'find': desk.find, 'outcome': desk.receipts.record_outcome, 'funnel': desk.funnel, 'citation': desk.citation}
+              'find': desk.find, 'outcome': desk.receipts.record_outcome, 'funnel': desk.funnel,
+              'citation': desk.citation, 'redeem': desk.redeem}
     return {path: routes[operation] for path, (_, operation) in POSTS.items()}
 
 

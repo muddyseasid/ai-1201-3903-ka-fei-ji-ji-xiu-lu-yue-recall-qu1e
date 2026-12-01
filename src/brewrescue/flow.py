@@ -12,12 +12,14 @@ from .repair_mix.service import choose_with_metrics, validate as validate_panel
 from .visit_register.contracts import RunKey, rolling_funnel
 from .visit_register.service import Receipts
 from .connector_routes.service import assess, validate as validate_operation
+from .part_demand.service import load as load_demand, redeem as redeem_waitlist, validate as validate_demand
 
 
 def prepared(records, policy, base, changed):
     validate_audience(policy)
     validate_panel(policy)
     validate_operation(policy)
+    validate_demand(policy)
     signal_rules(policy)
     return compile_index(records,policy,base,changed)
 
@@ -40,6 +42,8 @@ def produce(snapshot, ask, journal):
     output['observation_window'] = window
     output.update(digest=view.digest,search=evidence,at=ask.at,filtered=reasons,recalled=len(results),
                   signals=asdict(descriptions),experiment=lane.experiment,bucket=lane.bucket,route_reason=lane.reason)
+    if output.get('demand_filtered'):
+        output['filtered'] = dict(reasons) | output['demand_filtered']
     return output
 
 
@@ -81,6 +85,18 @@ class Desk:
         timestamp = integer(request.get('at'),'report cutoff')
         active = integer(request.get('epoch',latest.epoch),'activation')
         return {'epoch':active,'at':timestamp,'windows':rolling_funnel(self.receipts,active,timestamp)}
+
+    def redeem(self, instruction):
+        """Lift a waitlist token against the current revised demand.
+
+        A token carries the demand digest it was issued under; once the demand is
+        re-issued (for example the whole-valve request is withdrawn and replaced
+        by the core-only revision) the old token is refused outright.
+        """
+        view = self.catalog.read()
+        demand = load_demand(view.policy)
+        entered = redeem_waitlist(instruction.get('token'), demand, view.rows, view.holds)
+        return {'epoch':view.epoch,'version':view.version,**entered}
 
     def citation(self, instruction):
         segment = Request.parse(instruction)

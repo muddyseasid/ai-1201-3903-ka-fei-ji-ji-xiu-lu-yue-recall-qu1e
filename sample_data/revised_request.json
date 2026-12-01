@@ -1,0 +1,11 @@
+{
+  "query": "打奶阀",
+  "actor": "desk",
+  "at": 12000,
+  "limit": 2,
+  "request_id": "revised-shift",
+  "facets": {
+    "class": "急修",
+    "connector": "r14"
+  }
+}
